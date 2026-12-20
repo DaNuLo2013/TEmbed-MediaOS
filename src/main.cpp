@@ -396,7 +396,6 @@ void playNextMjpegFrame() {
         if (!mjpegFile.available()) {
             mjpegFile.seek(0); // Loop video/GIF automatically
         }
-        // Scan for JPEG SOI (0xFF 0xD8) and EOI (0xFF 0xD9)
         bool foundStart = false;
         int prev = -1;
         while (mjpegFile.available() && frameLen < MJPEG_BUF_SIZE - 2) {
@@ -436,13 +435,11 @@ void renderPlayerScreen(const char* modeTitle, const String& track) {
     if (title.length() > 24) title = title.substring(0, 23) + "~";
     tft.print(title);
 
-    // Equalizer bars
     for (int i = 0; i < 16; i++) {
         int h = audioActive ? random(8, 65) : 6;
         tft.fillRect(12 + i * 19, 135 - h, 14, h, t.primary);
     }
 
-    // Volume bar
     tft.setTextSize(1);
     tft.setCursor(10, 150);
     tft.printf("VOL: %d/21  |  OK: Next  |  BACK: Exit", cfg.volume);
@@ -481,7 +478,6 @@ void renderBleRemote() {
 // --- ON-SCREEN KEYBOARD FOR WI-FI PASSWORD ---
 String kbInput = "";
 int kbCursor = 0;
-const char* kbChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*_-+=.?/<DEL><OK>";
 
 void renderKeyboard(const String& ssid) {
     Theme& t = themes[cfg.themeIdx];
@@ -493,9 +489,8 @@ void renderKeyboard(const String& ssid) {
     tft.setCursor(12, 34);
     tft.print(kbInput);
 
-    // Draw character grid (13 cols x 6 rows)
     const char* singleChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*_-+=.?/";
-    int totalChars = strlen(singleChars); // 77 chars + 2 actions = 79
+    int totalChars = strlen(singleChars);
     int cols = 13;
     for (int i = 0; i < totalChars + 2; i++) {
         int r = i / cols;
@@ -526,7 +521,8 @@ void renderSettings(int idx) {
     std::vector<String> sItems;
     sItems.push_back("Theme: " + String(themes[cfg.themeIdx].name));
     sItems.push_back("LED: " + String(ledModes[cfg.ledMode]));
-    sItems.push_back("Brightness: " + String(map(cfg.brightness, 20, 255, 10, 100)) + "%");
+    int brightPct = (cfg.brightness * 100) / 255;
+    sItems.push_back("Brightness: " + String(brightPct) + "%");
     sItems.push_back("Wi-Fi Scan & Connect");
     sItems.push_back("Save & Back");
     drawList("Settings (Bruce)", sItems, idx);
@@ -541,29 +537,24 @@ void connectWifi() {
 void setup() {
     Serial.begin(115200);
 
-    // 1. Power On Peripherals
     pinMode(PIN_POWER_ON, OUTPUT);
     digitalWrite(PIN_POWER_ON, HIGH);
     delay(100);
 
-    // 2. Deselect SPI Chip Selects before SPI.begin
     pinMode(41, OUTPUT);
     digitalWrite(41, HIGH);
     pinMode(SD_CS_PIN, OUTPUT);
     digitalWrite(SD_CS_PIN, HIGH);
 
-    // 3. Controls
     pinMode(ENC_BTN_PIN, INPUT_PULLUP);
     pinMode(BACK_BTN_PIN, INPUT_PULLUP);
     attachInterrupt(digitalPinToInterrupt(ENC_A_PIN), checkPosition, CHANGE);
     attachInterrupt(digitalPinToInterrupt(ENC_B_PIN), checkPosition, CHANGE);
 
-    // 4. Backlight PWM
     ledcSetup(0, 5000, 8);
     ledcAttachPin(TFT_BL_PIN, 0);
     ledcWrite(0, cfg.brightness);
 
-    // 5. SPI & Display
     SPI.begin(SPI_SCK_PIN, SPI_MISO_PIN, SPI_MOSI_PIN);
     spiMutex = xSemaphoreCreateMutex();
 
@@ -571,7 +562,6 @@ void setup() {
     tft.setRotation(1);
     tft.fillScreen(TFT_BLACK);
 
-    // 6. SD Card
     if (!SD.begin(SD_CS_PIN, SPI, 20000000)) {
         tft.setTextColor(TFT_RED, TFT_BLACK);
         tft.setTextSize(2);
@@ -583,22 +573,18 @@ void setup() {
         applyBrightness();
     }
 
-    // 7. PSRAM MJPEG Buffer & Decoder
     mjpegBuf = (uint8_t*)ps_malloc(MJPEG_BUF_SIZE);
     TJpgDec.setJpgScale(1);
     TJpgDec.setSwapBytes(true);
     TJpgDec.setCallback(tft_output);
 
-    // 8. RGB LEDs
     FastLED.addLeds<WS2812, LED_DATA_PIN, GRB>(leds, NUM_LEDS);
     FastLED.setBrightness(100);
 
-    // 9. I2S Audio
     audio.setPinout(I2S_BCLK_PIN, I2S_LRC_PIN, I2S_DOUT_PIN);
     audio.setVolume(cfg.volume);
     xTaskCreatePinnedToCore(audioTask, "AudioTask", 8192, NULL, 2, NULL, 0);
 
-    // 10. BLE & Wi-Fi
     bleKeyboard.begin();
     connectWifi();
 
@@ -677,7 +663,6 @@ void loop() {
             }
             if (ok) {
                 if (videoAudioMode == 0) {
-                    // Original Sound: same base name with .mp3 or .wav
                     String base = selectedVideoPath.substring(0, selectedVideoPath.lastIndexOf('.'));
                     if (SD.exists(base + ".mp3")) startSdAudio(base + ".mp3");
                     else if (SD.exists(base + ".wav")) startSdAudio(base + ".wav");
